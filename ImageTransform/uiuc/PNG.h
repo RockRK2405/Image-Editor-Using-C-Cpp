@@ -36,6 +36,12 @@ namespace uiuc {
     PNG(PNG const & other);
 
     /**
+      * Move constructor: takes over the pixel buffer of `other` without
+      * copying it. `other` is left as an empty (0x0) image.
+      */
+    PNG(PNG && other) noexcept;
+
+    /**
       * Destructor: frees all memory associated with a given PNG object.
       * Invoked by the system.
       */
@@ -47,6 +53,13 @@ namespace uiuc {
       * @return The current image for assignment chaining.
       */
     PNG const & operator= (PNG const & other);
+
+    /**
+      * Move assignment: takes over the pixel buffer of `other`.
+      * @param other Image to move into the current image.
+      * @return The current image for assignment chaining.
+      */
+    PNG & operator= (PNG && other) noexcept;
 
     /**
       * Equality operator: checks if two images are the same.

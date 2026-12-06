@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.vercel/
+.DS_Store
+
+# C++ build outputs
+engine/build/
+ImageTransform/.objs/
+ImageTransform/ImageTransform
+ImageTransform/test
+ImageTransform/out-*.png
+*.tmp

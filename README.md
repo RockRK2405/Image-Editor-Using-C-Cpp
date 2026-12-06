@@ -1,159 +1,238 @@
-# Image-Transform
-This project will edit the imported PNG image by illinifying, spotlighting, and watermarking it using C++ language.
-## C++ Environment Setup
+# ChromaLab: a C++ image editor for the web
 
-Download the repo and open the AWS Cloud9 IDE / terminal and type the following command to clone into the repo :
+ChromaLab is a browser-based photo editor. Every pixel is processed by C++
+code: the original **ImageTransform** functions (Illinify, Spotlight,
+Watermark, Grayscale) plus a larger engine built around them. The React
+interface only shows the image and the controls.
+
+- **20 filters** in 5 groups: Adjust, Color, Effects, Overlay, Transform.
+  Filters marked *Original C++* call the functions in `ImageTransform/`.
+- **Edits you can change later.** Filters stack as layers that you can
+  reorder, hide, duplicate and tweak at any time. Undo/redo covers every change.
+- **9 one-click presets** (Illini Pride, Noir, Vintage, Stage Light…), with
+  thumbnails rendered by the engine.
+- **On-canvas handles.** You place Spotlight by dragging it on the image.
+- Before/after compare slider, live histogram, zoom and pan, drag-and-drop or
+  paste to open, and export to PNG / JPEG / WebP at any scale.
+- Works on desktop and on phones.
+
+## How it works
 
 ```
- git clone https://github.com/audrec/Image-Transform.git
+                 ┌───────────────── C++ engine (engine/ + ImageTransform/) ─────────────────┐
+                 │  20 filters · registry → JSON manifest · pipeline "illinify;blur:radius=4" │
+                 └───────────────┬──────────────────────────────────────┬─────────────────┘
+                     emcc (Emscripten)                         g++ (static binary)
+                                 │                                      │
+              public/engine/chromalab.wasm               bin/chromalab-linux-x64
+                                 │                                      │
+     Browser ─ Web Worker runs the engine locally         Vercel Function /api/process
+               (instant, image never leaves the device)   spawns the binary per request
+                                 └────────────── React UI (src/) ───────┘
+                                      uses WebAssembly when it is built,
+                                      otherwise calls the cloud API
 ```
 
-## Prerequisite
-Firstly, make sure you've updated the compiler by typing the following command in the terminal:
-``` 
-sudo yum install -y gcc72 gcc72-c++
+The UI has no hard-coded list of filters. It reads the engine's **manifest**
+(names, groups, parameters, ranges) and builds the sidebar and the sliders from
+it. **A filter you add in C++ shows up in the editor on its own.**
+
+## Project layout
+
 ```
-## Part 1: HSLAPixel
-## Understanding Color Spaces
-we will not be working with the physical properties of color that you may be familiar with from
-other sources (the “RGB color space” for red-green-blue channels.) Instead, we will be using an alternative
-color space that represents colors by human perception of color. The HSL color space uses the Hue, Saturation,
-and Luminance of the color. From the Adobe Technical Guides page on “The HSB/HLS Color Model”, Adobe
-explores these terms:
+ImageTransform/        Original C++ project (uiuc::PNG, HSLAPixel, illinify, spotlight, watermark)
+engine/
+  src/Registry.cpp     ← the list of filters (add yours here)
+  src/Filters.h        filter declarations; implementations in src/filters/*.cpp
+  src/Pipeline.cpp     manifest JSON, pipeline parser and runner
+  src/cli.cpp          `chromalab` command-line tool (used by the API)
+  src/wasm_api.cpp     functions exported to WebAssembly
+  tests/               engine unit tests (Catch)
+  Makefile, build-wasm.sh
+bin/                   prebuilt static Linux binary + default watermark stencil
+api/                   Vercel Functions: /api/health, /api/filters, /api/process
+server/                request handlers shared by Vercel and the local dev server
+src/                   React + TypeScript frontend
+scripts/vercel-build.sh  build command used on Vercel
+```
 
-## Hue
-Hue (denoted as h) defines the color itself, for
-example, red in distinction to blue or yellow. The
-values for the hue axis run from 0–360° beginning
-and ending with red and running through green,
-blue and all intermediary colors like greenish-blue,
-orange, purple, etc.
-There are two main hues :
-* "Illini Orange" has a hue of 11.
-* "Illini Blue" has a hue of 216.
-![Hue](https://github.com/audrec/Image-Transform/blob/main/ImageTransform/images/Hue.png)
+## Run it locally
 
-## Saturation
-Saturation (denoted as s) indicates the degree to which the hue differs from a neutral gray. The values run from
-0%, which is no color saturation, to 100%, which is the fullest saturation of a given hue at a given percentage of
-illumination.
+Requirements: **Node.js 20+**, plus **g++ and make** if you change the C++ code.
 
-![Saturation](https://github.com/audrec/Image-Transform/blob/main/ImageTransform/images/staruation.png)
+```bash
+npm install
+```
 
-## Luminance
-Luminance (denoted as l) indicates the level of illumination. The values run as percentages; 0% appears black
-(no light) while 100% is full illumination, which washes out the color (it appears white).
+```bash
+npm run build:native
+```
 
-![Luminance](https://github.com/audrec/Image-Transform/blob/main/ImageTransform/images/Luminance.png)
+```bash
+npm run dev
+```
 
-![HSL_color_space](https://github.com/audrec/Image-Transform/blob/main/ImageTransform/images/HSL_color_space.png)
+Open http://localhost:5173. The dev server also serves the `/api` routes, so
+you don't need the Vercel CLI. `npm run build:native` compiles
+`engine/build/chromalab`. Without it, the committed Linux x64 binary in
+`bin/` is used, which only works on Linux x64.
 
-## HSL Color Space
-The full HSL color space is a three-dimensional space, but it is not a cube (nor exactly cylindrical). The area
-truncates towards the two ends of the luminance axis and is widest in the middle range. The ellipsoid reveals
-several properties of the HSL color space:
-* At l=0 or l=1 (the top and bottom points of the ellipsoid), the 3D space is a single point (the color black
-and the color white). Hue and saturation values don’t change the color.
-* At s=0 (the vertical core of the ellipsoid), the 3D space is a line (the grayscale colors, defined only by
-the luminance). The values of the hue do not change the color.
-* At s=1 (the outer shell of the ellipsoid), colors are vivid and dramatic!
+Other scripts:
 
+| Command | What it does |
+| --- | --- |
+| `npm run build:wasm` | Compile the engine to WebAssembly into `public/engine/` (requires Emscripten) |
+| `npm run build:static` | Rebuild the committed static binary `bin/chromalab-linux-x64` |
+| `npm run build:engine` | `build:native` + `build:wasm` |
+| `npm run test:engine` | Run the engine tests and the original ImageTransform tests |
+| `npm run typecheck` | Type-check the frontend and the server |
+| `npm run build` | Production build of the frontend into `dist/` |
 
-# Part 1 Programming Objectives 
-the HSLAPixel class within the uiuc namespace in the file uiuc/HSLAPixel.h . Each
-pixel contains four public member variables:
-* h , storing the hue of the pixel in degrees between 0 and 360 using a double
-* s , storing the saturation of the pixel as a decimal value between 0.0 and 1.0 using a double
-* l , storing the luminance of the pixel as a decimal value between 0.0 and 1.0 using a double
-* a , storing the alpha channel (blending opacity) as a decimal value between 0.0 and 1.0 using a double
+## Deploy to Vercel
 
-# Compiling the code
+1. Push this repository to GitHub.
+2. In Vercel, **Add New → Project** and import the repository. `vercel.json`
+   already sets the build command, the output directory and the functions, so
+   keep the defaults and click **Deploy**.
 
-To compile the code, you must use the terminal to enter the same directory where the **Makefile** is stored; it's in
-the top directory next to **main.cpp** . As explained in the readings, use **cd** to change to the appropriate directory,
-use **ls** to view the file list in that directory, and then type **make** to automatically start the compilation. If you
-need to clear out the files you've previously built, type **make clean** . If you encounter any warnings or errors
-during compilation, study the messages in the terminal carefully to figure out what might be wrong with your
-code.
-The primary compilation sequence, once successful for all parts of this MP, will build an executable file simply
-called **ImageTransform** in the top directory. You'll be able to run it by typing **./ImageTransform** in that
-directory to launch a sequence of image processing operations. However, first you will also want to compile
-the test suite and make sure you are doing Parts 1 and 2 correctly with unit tests. To compile the tests, type
-**make test** in the top directory. If successful, this will generate an executable called **test** , which you can run
-by typing **./test** in the same directory. We use the widely-used C++ testing framework Catch. You are always
-encouraged to write additional test cases; the executable Catch generates will run all of your tests and show you
-a report.
-![test1](https://github.com/audrec/Image-Transform/blob/main/ImageTransform/images/test1.png)
+   Or deploy from your terminal:
 
-## Part 2: Using uiuc::PNG
-Now that we have an**HSLAPixel** , it's time to manipulate some images! First, let's understand the PNG class that
-is provided for us! Note that PNG stands for "portable network graphics." It's a useful image file format for
-storing images without degradation (called losssless compression). A photograph saved as PNG will have a
-much larger filesize than a JPEG, but it will also be sharper and the colors won't bleed together as happens with
-JPEG compression. Apart from photographs, though, PNG offers relatively small filesizes for simple graphics
-with few colors, making it a popular choice for small details in a website user interface, for example.
+   ```bash
+   npx vercel --prod
+   ```
 
-Inside of **uiuc** directory, you may have noticed **PNG.h** and **PNG.cpp** .It's provided an already
-complete PNG class that saves and loads PNG files and exposes a simple API for you to modify PNG files. (An
-API, or application programming interface, just means the documented, surface-level part of the code that you
-work with as someone who is making use of the library. You do not need to fully understand how the PNG class
-works underneath in order to use it. But, it's good for you to practice surveying library code, seeing how it is
-organized, and taking note of its intended usage.)
+During the build, `scripts/vercel-build.sh`:
 
-## For loading and saving PNG files:
-* bool PNG::readFromFile(const std::string & fileName)
-loads an image based on the provided file name, a text string. The return value shows success or failure. The meaning & is discussed in Week 3
-in the lecture about variable storage; it means a direct reference to the memory is being passed, similar
-to a pointer.
+1. recompiles the C++ API binary from source if the build machine has `g++`.
+   If it doesn't, or compilation fails, it deploys the committed
+   `bin/chromalab-linux-x64`. That binary is statically linked, so it runs on
+   Vercel either way. **If you change the C++ code, run
+   `npm run build:static` and commit `bin/` so the fallback stays current.**
+2. builds the WebAssembly engine if `emcc` is available. Otherwise it deploys
+   `public/engine/` if you committed it there.
+3. builds the frontend with Vite.
 
-* bool PNG::writeToFile(const std::string & fileName)
-writes the current image to the provided
-file name (overwriting existing files).
+**Without WebAssembly**, editing goes through `/api/process`. Previews are
+rendered at up to 1024 px. Vercel limits request bodies to 4.5 MB, so the app
+lowers the export size until the upload fits, and tells you when it did.
+**With WebAssembly**, everything runs in the browser at full resolution. Use
+the engine chip at the top right to switch between the two.
 
-# For retrieving pixel and image information:
-* unsigned int PNG::width() const returns the width of the image.
-* unsigned int PNG::height() const returns the height of the image.
-* HSLAPixel & getPixel(unsigned int x, unsigned int y) returns a direct reference to a pixel at the specified location.
+### Enable in-browser WebAssembly editing (recommended)
 
-## Part 2 Programming Objectives
+Install [Emscripten](https://emscripten.org/docs/getting_started/downloads.html)
+(macOS: `brew install emscripten`). Then build the engine and commit the
+output, so that Vercel serves it:
 
-As you know, all C++ programs begin their execution with the main function, which is usually defined in
-main.cpp. You can find that a main function has been provided for you that:
-* Loads in the image alma.png
-* Calls each image modification function
-* Saves the modified images named as out-modification.png , where modification shows the function being tested (e.g. out-grayscale.png )
+```bash
+npm run build:wasm
+```
 
-# The transformations 
-## Function #1: illinify
-To illinify an image is to transform the hue of every pixel to Illini Orange (11) or Illini Blue (216). The hue of
-every pixel should be set to one or the other of these two hue values, based on whether the pixel's original hue
-value is closer to Illini Orange or Illini Blue. Remember, hue values are arranged in a logical circle! If you keep
-increasing the hue value, for example, what should eventually happen?
-![illinify](https://github.com/audrec/Image-Transform/blob/main/ImageTransform/images/illinify.png)
+```bash
+git add public/engine && git commit -m "Build WebAssembly engine"
+```
 
-## Function #2: spotlight
-To spotlight an image is to create a spotlight pattern centered at a given point ( centerX , centerY ).
-A spotlight adjusts the luminance of a pixel based on the distance between the the pixel and the designated
-center by decreasing the luminance by 0.5% per 1 pixel unit of Euclidean distance, up to an 80% decrease in
-luminance at most.
-For example, a pixel 3 pixels above and 4 pixels to the right of the center is a total of sqrt(3*3 + 4*4)
-= sqrt(25) = 5 pixels away and its luminance is decreased by 2.5% (0.975 its original value). At a distance
-over 160 pixels away, the luminance will always be decreased by 80% (0.2x its original value).
-![spotlight](https://github.com/audrec/Image-Transform/blob/main/ImageTransform/images/spotlight.png)
+If `emcc` isn't installed but Docker is, `build:wasm` uses the
+`emscripten/emsdk` image instead.
 
-## Function #3: watermark
-To watermark an image is to lighten a region
-of it based on the contents of another image
-that acts as a stencil.
-You should not assume anything about the
-size of the images. However, you need only
-consider the range of pixel coordinates that
-exist in both images; for simplicity, assume
-that the images are positioned with their
-upper-left corners overlapping at the same
-coordinates.
-For every pixel that exists within the bounds
-of both base image and stencil, the luminance of the base image should be increased by +0.2 (absolute, but not
-to exceed 1.0) if and only if the luminance of the stencil at the same pixel position is at maximum (1.0).
-![watermark](https://github.com/audrec/Image-Transform/blob/main/ImageTransform/images/watermark.png)
-# Image-Editor-Using-C-C-
+## Add your own filter
+
+There are three steps. The UI needs no changes.
+
+**1. Write the function.** For example, in `engine/src/filters/color.cpp`,
+using the same `uiuc::PNG` / `HSLAPixel` API as `ImageTransform.cpp`:
+
+```cpp
+// Tint every pixel towards one hue, keeping its lightness.
+PNG duotone(PNG image, double hue, double amount) {
+  for (unsigned x = 0; x < image.width(); x++)
+    for (unsigned y = 0; y < image.height(); y++) {
+      HSLAPixel& p = image.getPixel(x, y);
+      p.h = hue;
+      p.s = p.s * (1 - amount) + amount;
+    }
+  return image;
+}
+```
+
+Declare it in `engine/src/Filters.h`:
+
+```cpp
+PNG duotone(PNG image, double hue, double amount);
+```
+
+**2. Register it** in the table in `engine/src/Registry.cpp`:
+
+```cpp
+{"duotone", "Duotone", "Color", "Tint the image with a single hue", false,
+ {hue("hue", "Hue", 0, 360, 216), slider("amount", "Amount", 0, 100, 1, 60, "%")},
+ [](PNG& img, const double* v, const Context&) {
+   img = filters::duotone(std::move(img), v[0], v[1] / 100.0);
+ }},
+```
+
+The available controls are `slider`, `hue`, `toggle`, `select`, and
+`pointX`/`pointY`, which add a handle you can drag on the canvas. If a
+parameter is a size in pixels, multiply it by `ctx.scale`: previews are
+rendered smaller than the original image.
+
+**3. Rebuild**, then restart `npm run dev`:
+
+```bash
+npm run build:native
+```
+
+Before you deploy, also run `npm run build:static` (and `npm run build:wasm`
+if you use WebAssembly) and commit the results.
+
+## REST API
+
+The same engine is available over HTTP. CORS is open.
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /api/health` | Engine version and status |
+| `GET /api/filters` | The manifest: every filter with its parameters |
+| `POST /api/process` | Run a pipeline on a PNG and return a PNG |
+
+`POST /api/process` accepts either a raw PNG body (`Content-Type: image/png`)
+with `?ops=` and `?scale=` in the query string, or `multipart/form-data` with
+the fields `image`, `ops`, `scale` and an optional `stencil` PNG for the
+watermark. The maximum upload is about 4.4 MB.
+
+```bash
+curl --data-binary @photo.png -H "Content-Type: image/png" \
+  "https://<your-app>.vercel.app/api/process?ops=illinify;spotlight:x=50,y=30" -o out.png
+```
+
+A **pipeline** is a list of steps separated by `;`. Each step is
+`filter:param=value,param=value`, and parameters you leave out use their
+defaults:
+
+```
+grayscale;contrast:amount=30;vignette:amount=60,size=35;spotlight:x=50,y=40
+```
+
+Responses include `X-Image-Width`, `X-Image-Height`, `X-Process-Ms` and
+`Server-Timing` headers. Errors come back as JSON `{ "error": "..." }`, with
+status 400 for a bad pipeline, 413 for a file that is too large and 415 for a
+file that isn't a PNG.
+
+## Command line
+
+```bash
+engine/build/chromalab process photo.png out.png --ops "illinify;spotlight:x=40,y=35" --meta
+```
+
+```bash
+engine/build/chromalab filters
+```
+
+Use `-` in place of a file name to read from stdin or write to stdout.
+
+## Credits
+
+The `ImageTransform/` folder is the original C++ project. Its notes on the
+HSL color space, `uiuc::PNG` and the Illinify / Spotlight / Watermark
+assignment are in [ImageTransform/README.md](ImageTransform/README.md).
+PNG encoding and decoding uses [LodePNG](https://lodev.org/lodepng/).

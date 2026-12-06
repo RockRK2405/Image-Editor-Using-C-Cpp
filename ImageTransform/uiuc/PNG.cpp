@@ -47,6 +47,28 @@ namespace uiuc {
     _copy(other);
   }
 
+  PNG::PNG(PNG && other) noexcept {
+    width_ = other.width_;
+    height_ = other.height_;
+    imageData_ = other.imageData_;
+    other.width_ = 0;
+    other.height_ = 0;
+    other.imageData_ = NULL;
+  }
+
+  PNG & PNG::operator=(PNG && other) noexcept {
+    if (this != &other) {
+      delete[] imageData_;
+      width_ = other.width_;
+      height_ = other.height_;
+      imageData_ = other.imageData_;
+      other.width_ = 0;
+      other.height_ = 0;
+      other.imageData_ = NULL;
+    }
+    return *this;
+  }
+
   PNG::~PNG() {
     delete[] imageData_;
   }

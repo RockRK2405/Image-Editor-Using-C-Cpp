@@ -1,6 +1,7 @@
 #include <iostream>
 #include <cmath>
 #include <cstdlib>
+#include <algorithm>
 
 #include "uiuc/PNG.h"
 #include "uiuc/HSLAPixel.h"
@@ -67,15 +68,30 @@ PNG grayscale(PNG image) {
  * @return The image with a spotlight.
  */
 PNG createSpotlight(PNG image, int centerX, int centerY) {
+  // The classic spotlight: -0.5% luminance per pixel, capped at -80% (160px).
+  return createSpotlight(image, centerX, centerY, 160.0, 0.8);
+}
+
+/**
+ * Generalized spotlight used by the web editor.
+ *
+ * Luminance falls off linearly with the distance from (`centerX`, `centerY`)
+ * and reaches its maximum decrease (`maxDarken`, 0..1) at `radius` pixels.
+ * With radius = 160 and maxDarken = 0.8 this is exactly the classic spotlight.
+ */
+PNG createSpotlight(PNG image, double centerX, double centerY, double radius, double maxDarken) {
+  if (radius < 1e-6) { radius = 1e-6; }
   for (unsigned int x = 0; x < image.width(); x++) {
     for (unsigned int y = 0; y < image.height(); y++) {
       HSLAPixel& pixel = image.getPixel(x, y);
-      double distance = sqrt((x-centerX) * (x - centerX) + (y - centerY) * (y - centerY));
-      if (distance > 160) {
-        pixel.l = 0.2 * pixel.l;
-      } else {
-        pixel.l = pixel.l * (1 - 0.005 * distance);
+      double dx = (double)x - centerX;
+      double dy = (double)y - centerY;
+      double distance = sqrt(dx * dx + dy * dy);
+      double decrease = maxDarken * (distance / radius);
+      if (decrease > maxDarken) {
+        decrease = maxDarken;
       }
+      pixel.l = pixel.l * (1 - decrease);
     }
   }
   return image;
@@ -124,12 +140,17 @@ PNG illinify(PNG image) {
 * @return The watermarked image.
 */
 PNG watermark(PNG firstImage, PNG secondImage) {
-  for (unsigned int x = 0; x < secondImage.width(); x++) {
-    for (unsigned int y = 0; y < secondImage.height(); y++) {
+  // Only the region that exists in *both* images is considered, so stencils
+  // of any size are safe to use.
+  unsigned int width = std::min(firstImage.width(), secondImage.width());
+  unsigned int height = std::min(firstImage.height(), secondImage.height());
+  for (unsigned int x = 0; x < width; x++) {
+    for (unsigned int y = 0; y < height; y++) {
       HSLAPixel& pixel1 = firstImage.getPixel(x, y);
       HSLAPixel& pixel2 = secondImage.getPixel(x, y);
-      if (pixel2.l == 1 && pixel1.l + 0.2 < 1.0) {
-        pixel1.l = pixel1.l + 0.2;
+      if (pixel2.l == 1) {
+        // +0.2 luminance, but never above 1.0
+        pixel1.l = std::min(1.0, pixel1.l + 0.2);
       }
     }
   }
