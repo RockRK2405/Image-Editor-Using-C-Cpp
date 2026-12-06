@@ -5,7 +5,7 @@
 # Needs Emscripten (https://emscripten.org/docs/getting_started/downloads.html):
 #   macOS:   brew install emscripten
 #   others:  install the emsdk, then `source ./emsdk_env.sh`
-# Without a local `emcc`, the official Docker image is used if Docker is available.
+# Without a local `em++`, the official Docker image is used if Docker is available.
 #
 # Until this has been run, the web app falls back to the serverless C++ backend.
 set -euo pipefail
@@ -15,6 +15,8 @@ REPO_DIR="$(cd "$ENGINE_DIR/.." && pwd)"
 OUT_DIR="$REPO_DIR/public/engine"
 mkdir -p "$OUT_DIR"
 
+# Source paths are relative to engine/ (the globs expand here).
+cd "$ENGINE_DIR"
 SOURCES=(
   src/wasm_api.cpp src/Pipeline.cpp src/Registry.cpp src/filters/*.cpp
   ../ImageTransform/ImageTransform.cpp
@@ -36,17 +38,16 @@ FLAGS=(
   -o "$OUT_DIR/chromalab.mjs"
 )
 
-cd "$ENGINE_DIR"
-if command -v emcc >/dev/null 2>&1; then
-  echo "Compiling engine to WebAssembly with $(command -v emcc)…"
-  emcc "${SOURCES[@]}" "${FLAGS[@]}"
+if command -v em++ >/dev/null 2>&1; then
+  echo "Compiling engine to WebAssembly with $(command -v em++)…"
+  em++ "${SOURCES[@]}" "${FLAGS[@]}"
 elif command -v docker >/dev/null 2>&1; then
-  echo "emcc not found - using the emscripten/emsdk Docker image…"
+  echo "em++ not found - using the emscripten/emsdk Docker image…"
   docker run --rm -v "$REPO_DIR":/src -w /src/engine -u "$(id -u):$(id -g)" \
     emscripten/emsdk:latest \
-    emcc "${SOURCES[@]}" "${FLAGS[@]/#$OUT_DIR//src/public/engine}"
+    em++ "${SOURCES[@]}" "${FLAGS[@]/#$OUT_DIR//src/public/engine}"
 else
-  echo "error: Emscripten (emcc) is not installed and Docker is not available." >&2
+  echo "error: Emscripten (em++) is not installed and Docker is not available." >&2
   echo "       Install it (macOS: brew install emscripten) and run this script again." >&2
   exit 1
 fi

@@ -29,7 +29,7 @@ else
 fi
 chmod +x bin/chromalab-linux-x64
 
-if command -v emcc >/dev/null 2>&1; then
+if command -v em++ >/dev/null 2>&1; then
   echo "▸ Compiling the C++ engine to WebAssembly…"
   bash engine/build-wasm.sh || echo "  ! WebAssembly build failed - deploying the committed build"
 fi

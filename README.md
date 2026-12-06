@@ -22,7 +22,7 @@ interface only shows the image and the controls.
                  ┌───────────────── C++ engine (engine/ + ImageTransform/) ─────────────────┐
                  │  20 filters · registry → JSON manifest · pipeline "illinify;blur:radius=4" │
                  └───────────────┬──────────────────────────────────────┬─────────────────┘
-                     emcc (Emscripten)                         g++ (static binary)
+                     em++ (Emscripten)                         g++ (static binary)
                                  │                                      │
               public/engine/chromalab.wasm               bin/chromalab-linux-x64
                                  │                                      │
@@ -108,31 +108,33 @@ During the build, `scripts/vercel-build.sh`:
    `bin/chromalab-linux-x64`. That binary is statically linked, so it runs on
    Vercel either way. **If you change the C++ code, run
    `npm run build:static` and commit `bin/` so the fallback stays current.**
-2. builds the WebAssembly engine if `emcc` is available. Otherwise it deploys
-   `public/engine/` if you committed it there.
+2. rebuilds the WebAssembly engine if Emscripten is available. Vercel doesn't
+   have it, so the committed build in `public/engine/` is deployed.
 3. builds the frontend with Vite.
 
-**Without WebAssembly**, editing goes through `/api/process`. Previews are
-rendered at up to 1024 px. Vercel limits request bodies to 4.5 MB, so the app
-lowers the export size until the upload fits, and tells you when it did.
-**With WebAssembly**, everything runs in the browser at full resolution. Use
-the engine chip at the top right to switch between the two.
+The editor processes images **in the browser** with the WebAssembly engine,
+at full resolution: nothing is uploaded. It falls back to the **server**
+(`/api/process`) only if WebAssembly can't load. In that mode, previews are
+rendered at up to 1024 px, and Vercel's 4.5 MB request limit applies, so the
+app lowers the export size until the upload fits and tells you when it did.
+Use the engine chip at the top right to switch between the two.
 
-### Enable in-browser WebAssembly editing (recommended)
+### Rebuild the WebAssembly engine
 
-Install [Emscripten](https://emscripten.org/docs/getting_started/downloads.html)
-(macOS: `brew install emscripten`). Then build the engine and commit the
-output, so that Vercel serves it:
+`public/engine/chromalab.mjs` and `chromalab.wasm` are committed. Rebuild them
+whenever you change the C++ code. Install
+[Emscripten](https://emscripten.org/docs/getting_started/downloads.html)
+(macOS: `brew install emscripten`), then:
 
 ```bash
 npm run build:wasm
 ```
 
 ```bash
-git add public/engine && git commit -m "Build WebAssembly engine"
+git add public/engine && git commit -m "Rebuild WebAssembly engine"
 ```
 
-If `emcc` isn't installed but Docker is, `build:wasm` uses the
+If Emscripten isn't installed but Docker is, `build:wasm` uses the
 `emscripten/emsdk` image instead.
 
 ## Add your own filter
@@ -182,8 +184,9 @@ rendered smaller than the original image.
 npm run build:native
 ```
 
-Before you deploy, also run `npm run build:static` (and `npm run build:wasm`
-if you use WebAssembly) and commit the results.
+Before you deploy, also run `npm run build:static` and `npm run build:wasm`,
+and commit `bin/` and `public/engine/`. The browser and the server then run
+the same filters.
 
 ## REST API
 
